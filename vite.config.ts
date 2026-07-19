@@ -13,6 +13,24 @@ export default defineConfig({
     // rejects a proxied request with "Blocked request".
     allowedHosts: true,
   },
+  // Safety net: polyfill Node.js globals for any server-only code that leaks
+  // into the client bundle (e.g. Buffer via bcryptjs). The primary fix is
+  // dynamic imports in server functions — this catches any remaining leaks.
+  define: {
+    global: "globalThis",
+    "process.env": "{}",
+  },
+  resolve: {
+    alias: {
+      // Use the browser-compatible 'buffer' npm package as a polyfill
+      buffer: "buffer/",
+    },
+  },
+  optimizeDeps: {
+    esbuild: {
+      define: { global: "globalThis" },
+    },
+  },
   plugins: [
     tailwindcss(),
     tsConfigPaths({
