@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import {
   getAppointmentsForDate,
@@ -86,8 +86,18 @@ function isToday(year: number, month: number, day: number): boolean {
 // ---------------------------------------------------------------------------
 
 function CalendarPage() {
-  const navigate = useNavigate();
+  const location = useLocation();
   const search = useSearch({ from: "/calendar" });
+
+  // If a child route is active, render the child (Outlet) instead of the calendar
+  const isChildRoute = location.pathname !== "/calendar" && location.pathname !== "/calendar/";
+  if (isChildRoute) {
+    return (
+      <div className="flex flex-col">
+        <Outlet />
+      </div>
+    );
+  }
 
   const now = new Date();
   const [viewYear, setViewYear] = useState(now.getFullYear());
