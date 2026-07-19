@@ -1,8 +1,89 @@
-import { neon } from "@neondatabase/serverless";
+import pg from "pg";
 
 // ---------------------------------------------------------------------------
-// In-memory fallback store — used when DATABASE_URL is not set so the UI can
-// be built and tested without a live database connection.
+// Types
+// ---------------------------------------------------------------------------
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Row = Record<string, any>;
+
+// ---------------------------------------------------------------------------
+// Tiger Cloud (TimescaleDB) connection
+// ---------------------------------------------------------------------------
+
+const tigerSecretKey = process.env.TIGER_SECRET_KEY;
+const tigerPublicKey = process.env.TIGER_PUBLIC_KEY;
+
+let pgPool: pg.Pool | null = null;
+let dbConnected = false;
+
+function buildTigerConnectionString(): string {
+  // TIGER_SECRET_KEY is a TimescaleDB connection string without password:
+  // postgres://tsdbadmin@HOST:PORT/tsdb?sslmode=require
+  // TIGER_PUBLIC_KEY is the password
+  const url = new URL(tigerSecretKey!);
+  url.password = tigerPublicKey!;
+  // pg v8 handles sslmode in the connection string; use the URL as-is
+  return url.toString();
+}
+
+async function initPgPool(): Promise<boolean> {
+  if (!tigerSecretKey || !tigerPublicKey) return false;
+  if (pgPool) return dbConnected;
+
+  try {
+    const connString = buildTigerConnectionString();
+    pgPool = new pg.Pool({
+      connectionString: connString,
+      ssl: { rejectUnauthorized: false },
+      max: 5,
+      connectionTimeoutMillis: 5000,
+      idleTimeoutMillis: 10000,
+    });
+
+    // Test the connection
+    const client = await pgPool.connect();
+    await client.query("SELECT 1");
+    client.release();
+
+    dbConnected = true;
+    console.log("[db] Connected to Tiger Cloud PostgreSQL");
+    return true;
+  } catch (err) {
+    console.warn("[db] Tiger Cloud connection failed, using in-memory fallback:", (err as Error).message);
+    if (pgPool) {
+      await pgPool.end().catch(() => {});
+      pgPool = null;
+    }
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PostgreSQL query function using pg Pool
+// ---------------------------------------------------------------------------
+
+async function realQuery(
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+): Promise<Row[]> {
+  if (!pgPool || !dbConnected) {
+    throw new Error("Database not connected");
+  }
+
+  // Build parameterized query from tagged template
+  let paramIndex = 1;
+  let queryText = strings[0];
+  for (let i = 0; i < values.length; i++) {
+    queryText += `$${paramIndex++}` + strings[i + 1];
+  }
+
+  const result = await pgPool.query(queryText, values);
+  return result.rows;
+}
+
+// ---------------------------------------------------------------------------
+// In-memory fallback store
 // ---------------------------------------------------------------------------
 
 interface LeadRow {
@@ -31,9 +112,6 @@ interface AppointmentRow {
   created_at: string;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Row = Record<string, any>;
-
 const memoryStore = {
   leads: new Map<number, LeadRow>(),
   appointments: new Map<number, AppointmentRow>(),
@@ -45,8 +123,8 @@ function nowISO(): string {
   return new Date().toISOString();
 }
 
-/** Minimal SQL parser for the in-memory fallback. Handles only the patterns the
- *  app needs: SELECT, INSERT, UPDATE, DELETE on `leads` and `appointments`. */
+/** Minimal SQL parser for the in-memory fallback. Handles SELECT, INSERT,
+ *  UPDATE, DELETE on `leads` and `appointments`, including JOINs. */
 async function memoryQuery(
   strings: TemplateStringsArray,
   ...values: unknown[]
@@ -57,24 +135,105 @@ async function memoryQuery(
     raw += `$${i + 1}` + strings[i + 1];
   }
 
-  const sql = raw.trim();
-  const upper = sql.toUpperCase();
+  const sqlText = raw.trim();
+  const upper = sqlText.toUpperCase();
 
-  // --- SELECT ---
+  // --- SELECT (possibly with JOIN) ---
   if (upper.startsWith("SELECT")) {
-    // Determine table
-    const table = upper.includes("FROM LEADS") ? "leads" : upper.includes("FROM APPOINTMENTS") ? "appointments" : null;
+    const hasJoin = upper.includes("JOIN");
+
+    if (hasJoin) {
+      // JOIN query: appointments LEFT JOIN leads
+      // Parse: SELECT ... FROM appointments a LEFT JOIN leads l ON a.lead_id = l.id WHERE ... ORDER BY ...
+      let apptRows = [...memoryStore.appointments.values()];
+
+      // WHERE clause
+      const whereMatch = sqlText.match(/WHERE\s+(.+?)(?:\s+ORDER\s+BY|\s*$)/is);
+      if (whereMatch) {
+        const whereClause = whereMatch[1].trim();
+
+        // Handle "a.scheduled_at >= $1 AND a.scheduled_at <= $2"
+        const rangeMatch = whereClause.match(
+          /a\.scheduled_at\s*>=\s*\$(\d+)\s+AND\s+a\.scheduled_at\s*<=\s*\$(\d+)/i
+        );
+        if (rangeMatch) {
+          const startIdx = parseInt(rangeMatch[1]) - 1;
+          const endIdx = parseInt(rangeMatch[2]) - 1;
+          const start = String(values[startIdx]);
+          const end = String(values[endIdx]);
+          apptRows = apptRows.filter(
+            (a) => a.scheduled_at >= start && a.scheduled_at <= end
+          );
+        }
+
+        // Handle "a.id = $1"
+        const idMatch = whereClause.match(/a\.id\s*=\s*\$(\d+)/i);
+        if (idMatch) {
+          const paramIdx = parseInt(idMatch[1]) - 1;
+          const id = Number(values[paramIdx]);
+          apptRows = apptRows.filter((a) => a.id === id);
+        }
+      }
+
+      // ORDER BY
+      if (upper.includes("ORDER BY")) {
+        apptRows.sort((a, b) => {
+          const aVal = a.scheduled_at ?? "";
+          const bVal = b.scheduled_at ?? "";
+          return upper.includes("DESC")
+            ? bVal.localeCompare(aVal)
+            : aVal.localeCompare(bVal);
+        });
+      }
+
+      // Join with leads: for each appointment, attach lead data
+      return apptRows.map((appt) => {
+        const lead = memoryStore.leads.get(appt.lead_id);
+        const result: Row = {
+          id: appt.id,
+          lead_id: appt.lead_id,
+          scheduled_at: appt.scheduled_at,
+          duration_minutes: appt.duration_minutes,
+          status: appt.status,
+          outcome_notes: appt.outcome_notes,
+          created_at: appt.created_at,
+        };
+        if (lead) {
+          result.lead_id_2 = lead.id;
+          result.address = lead.address;
+          result.city = lead.city;
+          result.state = lead.state;
+          result.zip = lead.zip;
+          result.homeowner_name = lead.homeowner_name;
+          result.phone = lead.phone;
+          result.email = lead.email;
+          result.lead_source = lead.lead_source;
+          result.lead_status = lead.status;
+          result.notes = lead.notes;
+          result.lead_created_at = lead.created_at;
+          result.lead_updated_at = lead.updated_at;
+        }
+        return result;
+      });
+    }
+
+    // Simple SELECT (no JOIN)
+    const table = upper.includes("FROM LEADS")
+      ? "leads"
+      : upper.includes("FROM APPOINTMENTS")
+        ? "appointments"
+        : null;
     if (!table) return [];
 
-    const store = table === "leads" ? memoryStore.leads : memoryStore.appointments;
+    const store =
+      table === "leads" ? memoryStore.leads : memoryStore.appointments;
     let rows = [...store.values()];
 
-    // Crude WHERE parsing
+    // WHERE parsing
     if (upper.includes("WHERE")) {
       const whereIdx = upper.indexOf("WHERE");
-      const whereClause = sql.slice(whereIdx + 5).trim();
+      const whereClause = sqlText.slice(whereIdx + 5).trim();
 
-      // Handle "id = $1"
       const idMatch = whereClause.match(/id\s*=\s*\$(\d+)/i);
       if (idMatch) {
         const paramIdx = parseInt(idMatch[1]) - 1;
@@ -82,15 +241,15 @@ async function memoryQuery(
         rows = rows.filter((r) => r.id === id);
       }
 
-      // Handle "lead_id = $1"
       const leadIdMatch = whereClause.match(/lead_id\s*=\s*\$(\d+)/i);
       if (leadIdMatch) {
         const paramIdx = parseInt(leadIdMatch[1]) - 1;
         const leadId = Number(values[paramIdx]);
-        rows = rows.filter((r) => (r as AppointmentRow).lead_id === leadId);
+        rows = rows.filter(
+          (r) => (r as AppointmentRow).lead_id === leadId
+        );
       }
 
-      // Handle "status = $1"
       const statusMatch = whereClause.match(/status\s*=\s*\$(\d+)/i);
       if (statusMatch) {
         const paramIdx = parseInt(statusMatch[1]) - 1;
@@ -104,7 +263,9 @@ async function memoryQuery(
       rows.sort((a, b) => {
         const aTime = a.created_at ?? "";
         const bTime = b.created_at ?? "";
-        return upper.includes("DESC") ? bTime.localeCompare(aTime) : aTime.localeCompare(bTime);
+        return upper.includes("DESC")
+          ? bTime.localeCompare(aTime)
+          : aTime.localeCompare(bTime);
       });
     }
 
@@ -117,14 +278,19 @@ async function memoryQuery(
     return rows as Row[];
   }
 
-  // --- INSERT ---
+  // --- INSERT INTO LEADS ---
   if (upper.startsWith("INSERT INTO LEADS")) {
-    // Parse columns and values
-    const colsMatch = sql.match(/\(([^)]+)\)/g);
+    const colsMatch = sqlText.match(/\(([^)]+)\)/g);
     if (!colsMatch || colsMatch.length < 2) return [];
 
-    const columns = colsMatch[0].replace(/[()]/g, "").split(",").map((c) => c.trim());
-    const valuePlaceholders = colsMatch[1].replace(/[()]/g, "").split(",").map((v) => v.trim());
+    const columns = colsMatch[0]
+      .replace(/[()]/g, "")
+      .split(",")
+      .map((c) => c.trim());
+    const valuePlaceholders = colsMatch[1]
+      .replace(/[()]/g, "")
+      .split(",")
+      .map((v) => v.trim());
 
     const id = ++memoryStore.leadIdSeq;
     const row: LeadRow = {
@@ -159,12 +325,19 @@ async function memoryQuery(
     return [row as Row];
   }
 
+  // --- INSERT INTO APPOINTMENTS ---
   if (upper.startsWith("INSERT INTO APPOINTMENTS")) {
-    const colsMatch = sql.match(/\(([^)]+)\)/g);
+    const colsMatch = sqlText.match(/\(([^)]+)\)/g);
     if (!colsMatch || colsMatch.length < 2) return [];
 
-    const columns = colsMatch[0].replace(/[()]/g, "").split(",").map((c) => c.trim());
-    const valuePlaceholders = colsMatch[1].replace(/[()]/g, "").split(",").map((v) => v.trim());
+    const columns = colsMatch[0]
+      .replace(/[()]/g, "")
+      .split(",")
+      .map((c) => c.trim());
+    const valuePlaceholders = colsMatch[1]
+      .replace(/[()]/g, "")
+      .split(",")
+      .map((v) => v.trim());
 
     const id = ++memoryStore.appointmentIdSeq;
     const row: AppointmentRow = {
@@ -195,14 +368,18 @@ async function memoryQuery(
 
   // --- UPDATE ---
   if (upper.startsWith("UPDATE")) {
-    const table = upper.includes("LEADS") ? "leads" : upper.includes("APPOINTMENTS") ? "appointments" : null;
+    const table = upper.includes("LEADS")
+      ? "leads"
+      : upper.includes("APPOINTMENTS")
+        ? "appointments"
+        : null;
     if (!table) return [];
 
-    const store = table === "leads" ? memoryStore.leads : memoryStore.appointments;
+    const store =
+      table === "leads" ? memoryStore.leads : memoryStore.appointments;
 
-    // Parse SET clause
-    const setMatch = sql.match(/SET\s+(.+?)(?:\s+WHERE|$)/is);
-    const whereMatch = sql.match(/WHERE\s+(.+)$/is);
+    const setMatch = sqlText.match(/SET\s+(.+?)(?:\s+WHERE|$)/is);
+    const whereMatch = sqlText.match(/WHERE\s+(.+)$/is);
 
     if (!setMatch) return [];
 
@@ -218,7 +395,6 @@ async function memoryQuery(
       }
     }
 
-    // Find target rows
     let targetRows: Row[] = [...store.values()] as Row[];
 
     if (whereMatch) {
@@ -232,22 +408,28 @@ async function memoryQuery(
     }
 
     const result: Row[] = [];
-    for (const row of targetRows) {
-      Object.assign(row, updates, { updated_at: nowISO() });
-      store.set(row.id, row as never);
-      result.push(row);
+    const ts = nowISO();
+    for (const r of targetRows) {
+      Object.assign(r, updates, { updated_at: ts });
+      store.set(r.id, r as never);
+      result.push(r);
     }
     return result;
   }
 
   // --- DELETE ---
   if (upper.startsWith("DELETE")) {
-    const table = upper.includes("LEADS") ? "leads" : upper.includes("APPOINTMENTS") ? "appointments" : null;
+    const table = upper.includes("LEADS")
+      ? "leads"
+      : upper.includes("APPOINTMENTS")
+        ? "appointments"
+        : null;
     if (!table) return [];
 
-    const store = table === "leads" ? memoryStore.leads : memoryStore.appointments;
+    const store =
+      table === "leads" ? memoryStore.leads : memoryStore.appointments;
 
-    const whereMatch = sql.match(/WHERE\s+(.+)$/is);
+    const whereMatch = sqlText.match(/WHERE\s+(.+)$/is);
     const deleted: Row[] = [];
 
     if (whereMatch) {
@@ -267,24 +449,101 @@ async function memoryQuery(
     return deleted;
   }
 
-  // Unsupported
   return [];
 }
 
 // ---------------------------------------------------------------------------
 // The `sql` tagged-template function — the app's single database interface.
 //
-// When DATABASE_URL is set it delegates to @neondatabase/serverless (Neon
-// serverless Postgres).  When it's not set it falls back to the in-memory
-// store above so the app can be built and tested without a live database.
+// Attempts Tiger Cloud PostgreSQL first; falls back to in-memory if
+// credentials are absent or the connection fails.
 // ---------------------------------------------------------------------------
 
-const dbUrl = process.env.DATABASE_URL;
-const neonQuery = dbUrl ? neon(dbUrl) : null;
+let initPromise: Promise<boolean> | null = null;
 
-export const sql = (strings: TemplateStringsArray, ...values: unknown[]): Promise<Row[]> => {
-  if (neonQuery) {
-    return neonQuery(strings, ...values) as Promise<Row[]>;
+export const sql = async (
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+): Promise<Row[]> => {
+  // Init connection once
+  if (!initPromise) {
+    initPromise = initPgPool();
   }
+  const connected = await initPromise;
+
+  if (connected) {
+    try {
+      return await realQuery(strings, ...values);
+    } catch (err) {
+      console.warn("[db] Real query failed, falling back to memory:", (err as Error).message);
+      // Fall through to memory
+    }
+  }
+
   return memoryQuery(strings, ...values);
 };
+
+// ---------------------------------------------------------------------------
+// Schema migration — run when the module loads (best-effort)
+// ---------------------------------------------------------------------------
+
+async function runMigrations() {
+  if (!tigerSecretKey || !tigerPublicKey) return;
+
+  try {
+    const connString = buildTigerConnectionString();
+    const client = new pg.Client({
+      connectionString: connString,
+      ssl: { rejectUnauthorized: false },
+      connectionTimeoutMillis: 5000,
+    });
+
+    await client.connect();
+
+    // Create tables
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS leads (
+        id              SERIAL PRIMARY KEY,
+        address         TEXT NOT NULL,
+        city            TEXT,
+        state           TEXT,
+        zip             TEXT,
+        homeowner_name  TEXT,
+        phone           TEXT,
+        email           TEXT,
+        lead_source     TEXT,
+        status          TEXT NOT NULL DEFAULT 'new',
+        notes           TEXT,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS appointments (
+        id               SERIAL PRIMARY KEY,
+        lead_id          INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+        scheduled_at     TIMESTAMPTZ NOT NULL,
+        duration_minutes INTEGER NOT NULL DEFAULT 60,
+        status           TEXT NOT NULL DEFAULT 'scheduled',
+        outcome_notes    TEXT,
+        created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+
+    // Create indexes (IF NOT EXISTS for idempotency)
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_leads_created_at ON leads(created_at)`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_appointments_lead_id ON appointments(lead_id)`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_appointments_scheduled_at ON appointments(scheduled_at)`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_appointments_status ON appointments(status)`);
+
+    console.log("[db] Schema migration completed on Tiger Cloud");
+    await client.end();
+  } catch (err) {
+    console.warn("[db] Schema migration skipped (DB not reachable):", (err as Error).message);
+  }
+}
+
+// Run migrations eagerly (fire and forget — won't block the app)
+runMigrations().catch(() => {});
