@@ -540,7 +540,7 @@ function LandingPage() {
           </a>
           <span>&middot;</span>
           <Link
-            to="/leads"
+            to="/login"
             className="hover:text-blue-600"
           >
             PM Login

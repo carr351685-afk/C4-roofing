@@ -1,5 +1,4 @@
 import { createServerFn } from "@tanstack/react-start";
-import { sql } from "~/db";
 import type { Lead } from "~/services/leads";
 
 // ---------------------------------------------------------------------------
@@ -26,6 +25,7 @@ export interface AppointmentWithLead extends Appointment {
 
 export const getAppointmentsForDate = createServerFn().handler(
   async ({ data: date }: { data: string }): Promise<AppointmentWithLead[]> => {
+    const { sql } = await import("~/db");
     const startOfDay = `${date}T00:00:00.000Z`;
     const endOfDay = `${date}T23:59:59.999Z`;
 
@@ -49,6 +49,7 @@ export const getAppointmentsForDate = createServerFn().handler(
 
 export const getAppointmentsForMonth = createServerFn().handler(
   async ({ data: input }: { data: { year: number; month: number } }): Promise<AppointmentWithLead[]> => {
+    const { sql } = await import("~/db");
     const { year, month } = input;
     const startDate = new Date(Date.UTC(year, month - 1, 1));
     const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
@@ -73,6 +74,7 @@ export const getAppointmentsForMonth = createServerFn().handler(
 
 export const getAppointment = createServerFn().handler(
   async ({ data }: { data: number }): Promise<AppointmentWithLead | null> => {
+    const { sql } = await import("~/db");
     const rows = await sql`
       SELECT a.id, a.lead_id, a.scheduled_at, a.duration_minutes,
              a.status, a.outcome_notes, a.created_at,
@@ -96,6 +98,7 @@ export const bookAppointment = createServerFn().handler(
     scheduledAt: string;
     durationMinutes: number;
   } }): Promise<Appointment> => {
+    const { sql } = await import("~/db");
     const { leadId, scheduledAt, durationMinutes } = input;
 
     // Create appointment
@@ -126,6 +129,7 @@ export const updateAppointmentStatus = createServerFn().handler(
     status: string;
     outcomeNotes?: string;
   } }): Promise<Appointment> => {
+    const { sql } = await import("~/db");
     const { id, status, outcomeNotes } = input;
 
     const rows = await sql`

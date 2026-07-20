@@ -86,6 +86,7 @@ interface LeadRow {
   lead_source: string | null;
   status: string;
   notes: string | null;
+  assigned_pm_id: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -97,6 +98,7 @@ interface AppointmentRow {
   duration_minutes: number;
   status: string;
   outcome_notes: string | null;
+  pm_id: number | null;
   created_at: string;
 }
 
@@ -293,6 +295,7 @@ async function memoryQuery(
       lead_source: null,
       status: "new",
       notes: null,
+      assigned_pm_id: null,
       created_at: nowISO(),
       updated_at: nowISO(),
     };
@@ -335,6 +338,7 @@ async function memoryQuery(
       duration_minutes: 60,
       status: "scheduled",
       outcome_notes: null,
+      pm_id: null,
       created_at: nowISO(),
     };
 
@@ -512,9 +516,33 @@ async function runMigrations() {
         duration_minutes INTEGER NOT NULL DEFAULT 60,
         status           TEXT NOT NULL DEFAULT 'scheduled',
         outcome_notes    TEXT,
+        pm_id            INTEGER REFERENCES pm_profiles(id),
         created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
       )
     `);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS pm_profiles (
+        id              SERIAL PRIMARY KEY,
+        email           TEXT NOT NULL UNIQUE,
+        password_hash   TEXT NOT NULL,
+        name            TEXT NOT NULL,
+        phone           TEXT NOT NULL,
+        company_name    TEXT NOT NULL,
+        service_areas   TEXT NOT NULL DEFAULT '[]',
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+
+    // Add assigned_pm_id to leads if not exists
+    await client.query(
+      `ALTER TABLE leads ADD COLUMN IF NOT EXISTS assigned_pm_id INTEGER REFERENCES pm_profiles(id)`
+    );
+
+    // Add pm_id to appointments if not exists
+    await client.query(
+      `ALTER TABLE appointments ADD COLUMN IF NOT EXISTS pm_id INTEGER REFERENCES pm_profiles(id)`
+    );
 
     // Create indexes (IF NOT EXISTS for idempotency)
     await client.query(`CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status)`);

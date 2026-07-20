@@ -5,8 +5,10 @@ import {
   Scripts,
   createRootRoute,
   useLocation,
+  useNavigate,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode, createContext, useContext } from "react";
+import { getCurrentPM, logoutPM, type PMProfile } from "~/services/auth";
 
 import appCss from "~/styles/app.css?url";
 
@@ -33,6 +35,8 @@ export const Route = createRootRoute({
 function RootComponent() {
   const { pathname } = useLocation();
 
+  const isLoginPage = pathname === "/login" || pathname === "/login/";
+  const isRegisterPage = pathname === "/register" || pathname === "/register/";
   const isPmPage =
     pathname.startsWith("/leads") ||
     pathname.startsWith("/calendar") ||
@@ -40,7 +44,13 @@ function RootComponent() {
 
   return (
     <RootDocument>
-      {isPmPage ? <PmLayout /> : <LandingLayout />}
+      {isLoginPage || isRegisterPage ? (
+        <Outlet />
+      ) : isPmPage ? (
+        <PmLayout />
+      ) : (
+        <LandingLayout />
+      )}
     </RootDocument>
   );
 }
@@ -83,10 +93,97 @@ function LandingLayout() {
 // ---------------------------------------------------------------------------
 
 function PmLayout() {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [pm, setPM] = useState<PMProfile | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  useEffect(() => {
+    const token = localStorage.getItem("rf_token");
+    if (!token) {
+      // No token — redirect to login
+      navigate({ to: "/login", replace: true });
+      setAuthChecked(true);
+      return;
+    }
+
+    // Validate session
+    getCurrentPM({ data: { token } })
+      .then((profile) => {
+        if (!profile) {
+          localStorage.removeItem("rf_token");
+          localStorage.removeItem("rf_pm");
+          navigate({ to: "/login", replace: true });
+        } else {
+          setPM(profile);
+        }
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        setAuthChecked(true);
+        // If server function fails, still show the page (graceful degradation)
+        // Try cached PM info
+        try {
+          const cached = localStorage.getItem("rf_pm");
+          if (cached) setPM(JSON.parse(cached));
+        } catch {}
+      });
+  }, []);
+
+  function handleLogout() {
+    const token = localStorage.getItem("rf_token");
+    if (token) {
+      logoutPM({
+        data: { token },
+      }).catch(() => {});
+    }
+    localStorage.removeItem("rf_token");
+    localStorage.removeItem("rf_pm");
+    setPM(null);
+    navigate({ to: "/", replace: true });
+  }
+
+  // While checking auth, show minimal loading
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-dvh flex-col bg-gray-50">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-center border-b border-gray-200 bg-white px-4 shadow-sm">
+          <span className="text-lg font-bold tracking-tight text-gray-900">
+            RoofFlow
+          </span>
+        </header>
+        <main className="flex flex-1 items-center justify-center">
+          <div className="flex flex-col items-center gap-3">
+            <svg
+              className="h-8 w-8 animate-spin text-blue-600"
+              viewBox="0 0 24 24"
+              fill="none"
+            >
+              <circle
+                className="opacity-25"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                strokeWidth="4"
+              />
+              <path
+                className="opacity-75"
+                fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+              />
+            </svg>
+            <p className="text-sm text-gray-500">Loading...</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-dvh flex-col bg-gray-50">
       {/* PM header */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-center border-b border-gray-200 bg-white px-4 shadow-sm">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-gray-200 bg-white px-4 shadow-sm">
         <Link to="/leads" className="flex items-center gap-2">
           <span className="text-xl" role="img" aria-label="RoofFlow logo">
             🏠
@@ -95,11 +192,47 @@ function PmLayout() {
             RoofFlow
           </span>
         </Link>
+
+        {pm && (
+          <div className="flex items-center gap-3">
+            <div className="hidden text-right sm:block">
+              <p className="text-sm font-medium text-gray-900 leading-tight">
+                {pm.name}
+              </p>
+              <p className="text-xs text-gray-500 leading-tight">
+                {pm.company_name}
+              </p>
+            </div>
+            <button
+              onClick={handleLogout}
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-700 active:bg-gray-200"
+              aria-label="Log out"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-5 w-5"
+                aria-hidden="true"
+              >
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Main content area with bottom padding for tab bar */}
       <main className="flex-1 pb-16">
-        <Outlet />
+        <PmAuthContext.Provider value={{ token: localStorage.getItem("rf_token"), pm }}>
+          <Outlet />
+        </PmAuthContext.Provider>
       </main>
 
       {/* Bottom tab navigation */}
@@ -116,6 +249,24 @@ function PmLayout() {
       </nav>
     </div>
   );
+}
+
+// ---------------------------------------------------------------------------
+// PM Auth Context — provides token to child routes
+// ---------------------------------------------------------------------------
+
+interface PmAuthContextValue {
+  token: string | null;
+  pm: PMProfile | null;
+}
+
+export const PmAuthContext = createContext<PmAuthContextValue>({
+  token: null,
+  pm: null,
+});
+
+export function usePmAuth(): PmAuthContextValue {
+  return useContext(PmAuthContext);
 }
 
 function RootDocument({ children }: { children: ReactNode }) {

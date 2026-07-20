@@ -102,7 +102,7 @@ function LeadDetailPage() {
       setLoading(true);
       setError(null);
       try {
-        const result = await getLead({ data: Number(id) });
+        const result = await getLead({ data: { id: Number(id) } });
         if (!result) {
           setError("Lead not found");
         } else {

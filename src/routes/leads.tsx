@@ -2,6 +2,7 @@ import { createFileRoute, Link, Outlet, useLocation, useNavigate } from "@tansta
 import { useEffect, useState, useCallback, useRef } from "react";
 import { getLeads, type Lead } from "~/services/leads";
 import { runDiscoveryPipeline, type DiscoverySummary } from "~/services/lead-scoring";
+import { usePmAuth } from "./__root";
 
 export const Route = createFileRoute("/leads")({
   component: LeadsPage,
@@ -118,6 +119,7 @@ function markDiscoveryRun(): void {
 function LeadsPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { token } = usePmAuth();
 
   // If a child route is active, render the child (Outlet) instead of the list
   const isChildRoute = location.pathname !== "/leads" && location.pathname !== "/leads/";
@@ -146,14 +148,14 @@ function LeadsPage() {
     setLoading(true);
     setError(null);
     try {
-      const result = await getLeads();
+      const result = await getLeads({ data: { token: token ?? undefined } });
       setLeads(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load leads");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     fetchLeads();
@@ -370,7 +372,7 @@ function LeadsPage() {
           >
             <div className="min-w-0 flex-1">
               <p className="truncate text-base font-semibold text-gray-900">
-                {lead.homeowner_name || "Unknown"}
+                {lead.homeowner_name || `New Lead — ${formatLocation(lead)}`}
               </p>
               <p className="truncate text-sm text-gray-500">
                 {formatLocation(lead)}

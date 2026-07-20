@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
-import { sql } from "~/db";
 import type { DiscoveredLead, DiscoveryResult } from "~/services/lead-sources";
 import { fetchAllSources } from "~/services/lead-sources";
+import { getCountyFromCity, assignLeadToPM } from "~/services/lead-router";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -88,6 +88,7 @@ function normalizeAddress(addr: string): string {
 async function findExistingAddresses(addresses: string[]): Promise<Set<string>> {
   if (addresses.length === 0) return new Set();
 
+  const { sql } = await import("~/db");
   const normalizedAddresses = addresses.map(normalizeAddress);
 
   // Query the DB for existing leads with matching addresses
@@ -122,8 +123,62 @@ async function findExistingAddresses(addresses: string[]): Promise<Set<string>> 
 // Main discovery + scoring + dedup + insert pipeline
 // ---------------------------------------------------------------------------
 
+/**
+ * Fetch all PMs for the routing batch — done once per discovery run.
+ */
+async function fetchAllPMsForRouting(): Promise<
+  Array<{ id: number; service_areas: string[] }>
+> {
+  try {
+    const { sql } = await import("~/db");
+    const rows = await sql`SELECT id, service_areas FROM pm_profiles`;
+    return rows.map((r) => ({
+      id: Number(r.id),
+      service_areas: parseServiceAreas(r.service_areas),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function parseServiceAreas(raw: unknown): string[] {
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (Array.isArray(raw)) return raw as string[];
+  return [];
+}
+
+/**
+ * Route a single discovered lead to a matching PM.
+ * Uses the pre-fetched PM list and a simple round-robin per county.
+ */
+const _countyCounters = new Map<string, number>();
+
+async function routeDiscoveredLead(
+  county: string | null,
+  allPMs: Array<{ id: number; service_areas: string[] }>,
+): Promise<number | null> {
+  if (!county || allPMs.length === 0) return null;
+
+  const matchingPMs = allPMs.filter((pm) => pm.service_areas.includes(county));
+  if (matchingPMs.length === 0) return null;
+  if (matchingPMs.length === 1) return matchingPMs[0].id;
+
+  // Simple round-robin by county
+  const key = `county:${county}`;
+  const current = _countyCounters.get(key) ?? 0;
+  _countyCounters.set(key, (current + 1) % matchingPMs.length);
+  return matchingPMs[current].id;
+}
+
 export const runDiscoveryPipeline = createServerFn().handler(
   async (): Promise<DiscoverySummary> => {
+    const { sql } = await import("~/db");
     // Step 1: Fetch from all sources
     const rawResults: DiscoveryResult[] = await fetchAllSources();
 
@@ -159,15 +214,23 @@ export const runDiscoveryPipeline = createServerFn().handler(
       (l) => l.score < QUALITY_THRESHOLD && !existingAddresses.has(l.address),
     );
 
-    // Step 6: Insert into DB
+    // Step 6: Fetch all PMs for routing (do once, not per-lead)
+    const allPMs = await fetchAllPMsForRouting();
+
+    // Step 7: Insert into DB with PM routing
     let insertedCount = 0;
     for (const lead of leadsToInsert) {
       try {
+        // Determine county and assign PM
+        const county = getCountyFromCity(lead.city);
+        const assignedPmId = await routeDiscoveredLead(county, allPMs);
+
         await sql`
-          INSERT INTO leads (address, city, state, zip, homeowner_name, phone, email, lead_source, notes)
+          INSERT INTO leads (address, city, state, zip, homeowner_name, phone, email,
+                             lead_source, notes, assigned_pm_id)
           VALUES (${lead.address}, ${lead.city}, ${lead.state}, ${lead.zip},
                   ${lead.homeowner_name}, ${lead.phone}, ${lead.email},
-                  ${lead.lead_source}, ${lead.notes})
+                  ${lead.lead_source}, ${lead.notes}, ${assignedPmId})
         `;
         insertedCount++;
       } catch {
