@@ -22,7 +22,7 @@ export const Route = createRootRoute({
           "width=device-width, initial-scale=1, viewport-fit=cover",
       },
       { name: "theme-color", content: "#2563eb" },
-      { title: "RoofFlow — Free Roof Inspection | DFW" },
+      { title: "Roofs R Us — Free Roof Inspection | DFW" },
     ],
     links: [{ rel: "stylesheet", href: appCss }],
   }),
@@ -65,11 +65,11 @@ function LandingLayout() {
       {/* Minimal header */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-blue-100 bg-white/95 px-4 backdrop-blur-sm">
         <a href="/" className="flex items-center gap-2">
-          <span className="text-xl" role="img" aria-label="RoofFlow logo">
+          <span className="text-xl" role="img" aria-label="Roofs R Us logo">
             🏠
           </span>
           <span className="text-lg font-bold tracking-tight text-gray-900">
-            RoofFlow
+            Roofs R Us
           </span>
         </a>
         <a
@@ -149,7 +149,7 @@ function PmLayout() {
       <div className="flex min-h-dvh flex-col bg-gray-50">
         <header className="sticky top-0 z-30 flex h-14 items-center justify-center border-b border-gray-200 bg-white px-4 shadow-sm">
           <span className="text-lg font-bold tracking-tight text-gray-900">
-            RoofFlow
+            Roofs R Us
           </span>
         </header>
         <main className="flex flex-1 items-center justify-center">
@@ -185,11 +185,11 @@ function PmLayout() {
       {/* PM header */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-gray-200 bg-white px-4 shadow-sm">
         <Link to="/leads" className="flex items-center gap-2">
-          <span className="text-xl" role="img" aria-label="RoofFlow logo">
+          <span className="text-xl" role="img" aria-label="Roofs R Us logo">
             🏠
           </span>
           <span className="text-lg font-bold tracking-tight text-gray-900">
-            RoofFlow
+            Roofs R Us
           </span>
         </Link>
 

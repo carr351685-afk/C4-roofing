@@ -94,7 +94,7 @@ function DiscoverPage() {
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900">Discover Leads</h1>
           <p className="mt-1 text-sm text-gray-500">
-            RoofFlow scans multiple data sources to find homeowners who need
+            Roofs R Us scans multiple data sources to find homeowners who need
             roofing work — storm damage reports, aging roofs, and insurance
             claims.
           </p>

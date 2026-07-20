@@ -40,7 +40,7 @@ function SettingsPage() {
       <div className="mb-6">
         <h2 className="text-2xl font-bold text-gray-900">Settings</h2>
         <p className="mt-1 text-sm text-gray-500">
-          Configure your RoofFlow account and preferences.
+          Configure your Roofs R Us account and preferences.
         </p>
       </div>
 
@@ -204,7 +204,7 @@ function SettingsPage() {
       </button>
 
       <p className="mt-6 text-center text-xs text-gray-400">
-        RoofFlow v0.2.0 &mdash; Multi-PM Edition
+        Roofs R Us v0.2.0 &mdash; Multi-PM Edition
       </p>
     </div>
   );

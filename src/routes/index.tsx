@@ -528,7 +528,7 @@ function LandingPage() {
           Serving Dallas-Fort Worth homeowners
         </p>
         <p className="mt-1 text-xs text-gray-400">
-          &copy; 2026 RoofFlow
+          &copy; 2026 Roofs R Us
         </p>
         <div className="mt-3 flex items-center justify-center gap-4 text-xs text-gray-400">
           <a href="#" className="hover:text-gray-600">

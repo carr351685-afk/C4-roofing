@@ -196,11 +196,11 @@ function RegisterPage() {
       {/* Header */}
       <header className="flex h-14 items-center border-b border-gray-200 bg-white px-4">
         <a href="/" className="flex items-center gap-2">
-          <span className="text-xl" role="img" aria-label="RoofFlow logo">
+          <span className="text-xl" role="img" aria-label="Roofs R Us logo">
             🏠
           </span>
           <span className="text-lg font-bold tracking-tight text-gray-900">
-            RoofFlow
+            Roofs R Us
           </span>
         </a>
       </header>
