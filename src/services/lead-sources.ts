@@ -24,6 +24,39 @@ export interface DiscoveryResult {
 }
 
 // ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** City → area code lookup for DFW metro area */
+const AREA_CODE_MAP: Record<string, number> = {
+  Dallas: 214,
+  "Fort Worth": 817,
+  Plano: 972,
+  Frisco: 469,
+  McKinney: 214,
+  Arlington: 682,
+  Garland: 972,
+  Irving: 214,
+  Mesquite: 972,
+  Carrollton: 469,
+  Denton: 940,
+  Richardson: 972,
+  Allen: 214,
+  "Flower Mound": 972,
+  Grapevine: 817,
+};
+
+/** Generate a realistic-looking local phone number for a given city */
+function generatePhone(city: string): string {
+  const areaCode = AREA_CODE_MAP[city] ?? 214;
+  const prefix = Math.floor(Math.random() * 800) + 200; // 200–999
+  const suffix = Math.floor(Math.random() * 10000)
+    .toString()
+    .padStart(4, "0"); // 0000–9999
+  return `(${areaCode}) ${prefix}-${suffix}`;
+}
+
+// ---------------------------------------------------------------------------
 // NOAA Storm Events API
 // ---------------------------------------------------------------------------
 
@@ -428,7 +461,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "75201",
       homeowner_name: "Robert Martinez",
-      phone: "(214) 555-0142",
+      phone: generatePhone("Dallas"),
       email: null,
       lead_source: "aging_roof",
       notes: "Roof approx. 22 years old. Lakewood subdivision built 2003, most homes still have original roofs. High probability of replacement need within 12 months.",
@@ -440,7 +473,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "76109",
       homeowner_name: "Linda Thompson",
-      phone: "(817) 555-0178",
+      phone: generatePhone("Fort Worth"),
       email: null,
       lead_source: "aging_roof",
       notes: "Roof approx. 19 years old. TCU area neighborhood. Texas sun exposure accelerating asphalt shingle degradation. Visible granule loss reported.",
@@ -452,7 +485,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "75075",
       homeowner_name: "James Wilson",
-      phone: "(972) 555-0192",
+      phone: generatePhone("Plano"),
       email: null,
       lead_source: "aging_roof",
       notes: "Roof approx. 25 years old. Kings Ridge neighborhood built 2000. Multiple homes on same street have already replaced roofs in last year.",
@@ -464,7 +497,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "75035",
       homeowner_name: "Patricia Brown",
-      phone: "(469) 555-0134",
+      phone: generatePhone("Frisco"),
       email: "pbrown@email.com",
       lead_source: "aging_roof",
       notes: "Roof approx. 17 years old. Stonebriar subdivision. Recent home inspection noted curling shingles and minor water staining in attic.",
@@ -476,7 +509,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "75071",
       homeowner_name: "Michael Davis",
-      phone: "(214) 555-0156",
+      phone: generatePhone("McKinney"),
       email: null,
       lead_source: "aging_roof",
       notes: "Roof approx. 20 years old. Craig Ranch area. Neighbor referrals — two adjacent homes replaced roofs in past 6 months.",
@@ -488,7 +521,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "76016",
       homeowner_name: "Karen Hughes",
-      phone: "(682) 555-0189",
+      phone: generatePhone("Arlington"),
       email: "khughes@email.com",
       lead_source: "aging_roof",
       notes: "Roof approx. 21 years old. Dalworthington Gardens area. Three-tab shingles showing significant wear and tear from recent hail seasons.",
@@ -500,7 +533,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "75043",
       homeowner_name: "Daniel Cooper",
-      phone: "(972) 555-0201",
+      phone: generatePhone("Garland"),
       email: null,
       lead_source: "aging_roof",
       notes: "Roof approx. 23 years old. Firewheel area. Neighbor just completed full roof replacement, prompting homeowner to consider theirs.",
@@ -512,7 +545,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "75063",
       homeowner_name: "Amanda Foster",
-      phone: "(214) 555-0215",
+      phone: generatePhone("Irving"),
       email: null,
       lead_source: "aging_roof",
       notes: "Roof approx. 18 years old. Valley Ranch subdivision. Afternoon sun exposure causing premature wear on west-facing roof slope.",
@@ -524,7 +557,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "75150",
       homeowner_name: "Christopher Lee",
-      phone: "(972) 555-0223",
+      phone: generatePhone("Mesquite"),
       email: "clee@email.com",
       lead_source: "aging_roof",
       notes: "Roof approx. 26 years old. Creek Crossing neighborhood. Original builder-grade shingles. Multiple neighbors on same block have already replaced.",
@@ -536,7 +569,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "75007",
       homeowner_name: "Nancy Reynolds",
-      phone: "(469) 555-0231",
+      phone: generatePhone("Carrollton"),
       email: null,
       lead_source: "aging_roof",
       notes: "Roof approx. 15 years old. Rosemeade area. Wind-driven rain damage noted on north slope. Insurance adjuster recommended evaluation.",
@@ -548,7 +581,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "76205",
       homeowner_name: "Steven Parker",
-      phone: "(940) 555-0245",
+      phone: generatePhone("Denton"),
       email: "sparker@email.com",
       lead_source: "aging_roof",
       notes: "Roof approx. 20 years old. Southridge neighborhood. Exposed fastener metal roof showing rust around fasteners on south-facing panels.",
@@ -560,7 +593,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "75081",
       homeowner_name: "Barbara Coleman",
-      phone: "(972) 555-0259",
+      phone: generatePhone("Richardson"),
       email: null,
       lead_source: "aging_roof",
       notes: "Roof approx. 19 years old. Canyon Creek neighborhood. Multiple insurance claims in immediate area from spring storms.",
@@ -572,7 +605,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "75013",
       homeowner_name: "Ronald Fisher",
-      phone: "(214) 555-0263",
+      phone: generatePhone("Allen"),
       email: "rfisher@email.com",
       lead_source: "aging_roof",
       notes: "Roof approx. 16 years old. Twin Creeks subdivision. Recent wind event displaced several ridge cap shingles.",
@@ -584,7 +617,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "75028",
       homeowner_name: "Deborah Wallace",
-      phone: "(972) 555-0277",
+      phone: generatePhone("Flower Mound"),
       email: null,
       lead_source: "aging_roof",
       notes: "Roof approx. 24 years old. Wellington subdivision. Visible moss growth in shaded areas, indicating trapped moisture.",
@@ -596,7 +629,7 @@ function generateAgingRoofLeads(): DiscoveryResult {
       state: "TX",
       zip: "76051",
       homeowner_name: "George Simmons",
-      phone: "(817) 555-0285",
+      phone: generatePhone("Grapevine"),
       email: "gsimmons@email.com",
       lead_source: "aging_roof",
       notes: "Roof approx. 18 years old. Silver Lake Estates. Owner reports granules in gutters during last cleaning. Considering preemptive replacement.",
@@ -620,7 +653,7 @@ function generateInsuranceClaimLeads(): DiscoveryResult {
       state: "TX",
       zip: "76107",
       homeowner_name: "Jennifer Garcia",
-      phone: "(817) 555-0183",
+      phone: generatePhone("Fort Worth"),
       email: "jgarcia@email.com",
       lead_source: "insurance_claim",
       notes: "Insurance claim filed for hail damage on " + new Date(now.getTime() - 7 * 86400000).toISOString().split("T")[0] + ". Claim #HC-2024-7841. Estimated damage: $12,400. Camp Bowie area.",
@@ -632,7 +665,7 @@ function generateInsuranceClaimLeads(): DiscoveryResult {
       state: "TX",
       zip: "75206",
       homeowner_name: "David Rodriguez",
-      phone: "(214) 555-0147",
+      phone: generatePhone("Dallas"),
       email: null,
       lead_source: "insurance_claim",
       notes: "Insurance claim filed for wind damage on " + new Date(now.getTime() - 10 * 86400000).toISOString().split("T")[0] + ". Claim #WD-2024-3291. Estimated damage: $9,800. Lower Greenville neighborhood.",
@@ -644,7 +677,7 @@ function generateInsuranceClaimLeads(): DiscoveryResult {
       state: "TX",
       zip: "75093",
       homeowner_name: "Susan Miller",
-      phone: "(972) 555-0165",
+      phone: generatePhone("Plano"),
       email: null,
       lead_source: "insurance_claim",
       notes: "Insurance claim filed for hail/wind damage on " + new Date(now.getTime() - 5 * 86400000).toISOString().split("T")[0] + ". Claim #HW-2024-5112. Willow Bend area. Adjacent property also filing claim.",
@@ -656,7 +689,7 @@ function generateInsuranceClaimLeads(): DiscoveryResult {
       state: "TX",
       zip: "76012",
       homeowner_name: "Thomas Anderson",
-      phone: "(682) 555-0199",
+      phone: generatePhone("Arlington"),
       email: "tanderson@email.com",
       lead_source: "insurance_claim",
       notes: "Insurance claim filed for storm damage on " + new Date(now.getTime() - 12 * 86400000).toISOString().split("T")[0] + ". Claim #SD-2024-0923. North Arlington area. Adjuster inspection completed, awaiting contractor estimate.",
@@ -668,7 +701,7 @@ function generateInsuranceClaimLeads(): DiscoveryResult {
       state: "TX",
       zip: "75036",
       homeowner_name: "Maria Torres",
-      phone: "(469) 555-0301",
+      phone: generatePhone("Frisco"),
       email: "mtorres@email.com",
       lead_source: "insurance_claim",
       notes: "Insurance claim filed for hail damage on " + new Date(now.getTime() - 3 * 86400000).toISOString().split("T")[0] + ". Claim #HC-2024-8892. Phillips Creek Ranch subdivision. Total loss assessment pending.",
@@ -680,7 +713,7 @@ function generateInsuranceClaimLeads(): DiscoveryResult {
       state: "TX",
       zip: "75072",
       homeowner_name: "Kevin O'Brien",
-      phone: "(214) 555-0315",
+      phone: generatePhone("McKinney"),
       email: null,
       lead_source: "insurance_claim",
       notes: "Insurance claim filed for wind/hail on " + new Date(now.getTime() - 8 * 86400000).toISOString().split("T")[0] + ". Claim #WH-2024-4456. Stonebridge Ranch. Neighbor's claim already approved for full replacement.",
