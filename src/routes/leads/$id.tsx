@@ -1,10 +1,15 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { getLead, type Lead } from "~/services/leads";
+import { useEffect, useState, useCallback } from "react";
+import { getLead, updateLeadStatus, type Lead } from "~/services/leads";
+import { usePmAuth } from "../__root";
 
 export const Route = createFileRoute("/leads/$id")({
   component: LeadDetailPage,
 });
+
+// ---------------------------------------------------------------------------
+// Status badge config
+// ---------------------------------------------------------------------------
 
 const STATUS_CONFIG: Record<
   string,
@@ -45,12 +50,27 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+// Ordered status options for the dropdown (excluding the current status is handled in UI)
+const STATUS_OPTIONS = [
+  { value: "new", label: "Mark as New" },
+  { value: "contacted", label: "Mark as Contacted" },
+  { value: "qualified", label: "Mark as Qualified" },
+  { value: "appointment_booked", label: "Mark Appointment Booked" },
+  { value: "closed_won", label: "Mark Closed Won" },
+  { value: "closed_lost", label: "Mark Closed Lost" },
+];
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
 const SOURCE_LABELS: Record<string, string> = {
   storm_damage: "Storm Damage",
   aging_roof: "Aging Roof",
   real_estate: "Real Estate",
   insurance_claim: "Insurance Claim",
   manual: "Manual Entry",
+  inbound: "Inbound Request",
 };
 
 function formatSource(source: string | null): string {
@@ -68,6 +88,10 @@ function formatDate(iso: string): string {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Skeleton
+// ---------------------------------------------------------------------------
+
 function DetailSkeleton() {
   return (
     <div className="animate-pulse px-4 py-6">
@@ -78,31 +102,33 @@ function DetailSkeleton() {
         <div className="h-6 w-24 rounded bg-gray-100" />
       </div>
       <div className="space-y-4">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <div key={i} className="rounded-xl border border-gray-200 bg-white p-4">
-            <div className="mb-2 h-3 w-16 rounded bg-gray-100" />
-            <div className="h-5 w-40 rounded bg-gray-200" />
-            <div className="mt-2 h-4 w-32 rounded bg-gray-100" />
-          </div>
-        ))}
+        <div className="h-32 rounded-xl bg-gray-100" />
+        <div className="h-32 rounded-xl bg-gray-100" />
       </div>
     </div>
   );
 }
 
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
+
 function LeadDetailPage() {
   const { id } = Route.useParams();
   const navigate = useNavigate();
+  const { token } = usePmAuth();
+
   const [lead, setLead] = useState<Lead | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [updating, setUpdating] = useState(false);
 
   useEffect(() => {
     async function load() {
       setLoading(true);
       setError(null);
       try {
-        const result = await getLead({ data: { id: Number(id) } });
+        const result = await getLead({ data: { id: Number(id), token: token ?? undefined } });
         if (!result) {
           setError("Lead not found");
         } else {
@@ -115,7 +141,26 @@ function LeadDetailPage() {
       }
     }
     load();
-  }, [id]);
+  }, [id, token]);
+
+  const handleStatusChange = useCallback(
+    async (newStatus: string) => {
+      if (!lead || updating) return;
+      setUpdating(true);
+      try {
+        const updated = await updateLeadStatus({
+          data: { id: lead.id, status: newStatus, token: token ?? undefined },
+        });
+        setLead(updated);
+      } catch (e) {
+        // Silently fail — status badge won't change
+        console.error("Failed to update status:", e);
+      } finally {
+        setUpdating(false);
+      }
+    },
+    [lead, token, updating],
+  );
 
   if (loading) return <DetailSkeleton />;
 
@@ -123,9 +168,7 @@ function LeadDetailPage() {
     return (
       <div className="px-4 py-6">
         <div className="flex flex-col items-center justify-center rounded-xl bg-red-50 px-6 py-16 text-center">
-          <p className="text-red-600">
-            {error || "Lead not found"}
-          </p>
+          <p className="text-red-600">{error || "Lead not found"}</p>
           <Link
             to="/leads"
             className="mt-4 inline-flex min-h-[44px] items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white"
@@ -139,6 +182,7 @@ function LeadDetailPage() {
 
   return (
     <div className="px-4 py-6">
+      {/* Back button */}
       <button
         onClick={() => navigate({ to: "/leads" })}
         className="mb-4 inline-flex min-h-[44px] items-center gap-1 text-sm font-medium text-gray-500 hover:text-gray-700"
@@ -149,6 +193,7 @@ function LeadDetailPage() {
         Back
       </button>
 
+      {/* Header */}
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">
           {lead.homeowner_name || "Unknown"}
@@ -159,11 +204,37 @@ function LeadDetailPage() {
             {lead.city}, {lead.state} {lead.zip ?? ""}
           </p>
         )}
-        <div className="mt-3">
+        <div className="mt-3 flex items-center gap-3">
           <StatusBadge status={lead.status} />
+        </div>
+
+        {/* Status changer dropdown */}
+        <div className="mt-3">
+          <label htmlFor="status-select" className="sr-only">
+            Change lead status
+          </label>
+          <select
+            id="status-select"
+            value=""
+            disabled={updating}
+            onChange={(e) => {
+              if (e.target.value) handleStatusChange(e.target.value);
+            }}
+            className="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm font-medium text-gray-700 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-50"
+          >
+            <option value="" disabled>
+              {updating ? "Updating..." : "Change status..."}
+            </option>
+            {STATUS_OPTIONS.filter((opt) => opt.value !== lead.status).map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
+      {/* Action buttons */}
       <div className="mb-6 flex gap-3">
         <button
           onClick={() => {}}
@@ -189,6 +260,7 @@ function LeadDetailPage() {
         </button>
       </div>
 
+      {/* Info cards */}
       <div className="space-y-3">
         <div className="rounded-xl border border-gray-200 bg-white p-4">
           <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-400">Contact</h3>

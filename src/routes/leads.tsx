@@ -1,6 +1,6 @@
 import { createFileRoute, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, useCallback, useRef } from "react";
-import { getLeads, type Lead } from "~/services/leads";
+import { getLeads, updateLeadStatus, type Lead } from "~/services/leads";
 import { runDiscoveryPipeline, type DiscoverySummary } from "~/services/lead-scoring";
 import { usePmAuth } from "./__root";
 
@@ -156,6 +156,28 @@ function LeadsPage() {
       setLoading(false);
     }
   }, [token]);
+
+  const handleQuickStatus = useCallback(
+    async (e: React.MouseEvent, leadId: number, newStatus: string) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        const updated = await updateLeadStatus({
+          data: { id: leadId, status: newStatus, token: token ?? undefined },
+        });
+        setLeads((prev) =>
+          prev.map((l) => (l.id === leadId ? updated : l)),
+        );
+        showToast(
+          `Lead marked as ${STATUS_CONFIG[newStatus]?.label ?? newStatus}`,
+          2000,
+        );
+      } catch (err) {
+        console.error("Failed to update lead status:", err);
+      }
+    },
+    [token, showToast],
+  );
 
   useEffect(() => {
     fetchLeads();
@@ -362,42 +384,73 @@ function LeadsPage() {
       {/* List */}
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
         {leads.map((lead, i) => (
-          <Link
+          <div
             key={lead.id}
-            to="/leads/$id"
-            params={{ id: String(lead.id) }}
-            className={`flex items-center justify-between px-4 py-4 hover:bg-gray-50 active:bg-gray-100 ${
+            className={`${
               i < leads.length - 1 ? "border-b border-gray-100" : ""
             }`}
           >
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-base font-semibold text-gray-900">
-                {lead.homeowner_name || `New Lead — ${formatLocation(lead)}`}
-              </p>
-              <p className="truncate text-sm text-gray-500">
-                {formatLocation(lead)}
-              </p>
-              <div className="mt-1 flex items-center gap-2">
-                <StatusBadge status={lead.status} />
-                <span className="text-xs text-gray-400">
-                  {formatDate(lead.created_at)}
-                </span>
-              </div>
-            </div>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="ml-3 h-5 w-5 flex-shrink-0 text-gray-300"
-              aria-hidden="true"
+            <Link
+              to="/leads/$id"
+              params={{ id: String(lead.id) }}
+              className="flex items-center justify-between px-4 py-4 hover:bg-gray-50 active:bg-gray-100"
             >
-              <path d="m9 18 6-6-6-6" />
-            </svg>
-          </Link>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-base font-semibold text-gray-900">
+                  {lead.homeowner_name || `New Lead — ${formatLocation(lead)}`}
+                </p>
+                <p className="truncate text-sm text-gray-500">
+                  {formatLocation(lead)}
+                </p>
+                <div className="mt-1 flex items-center gap-2">
+                  <StatusBadge status={lead.status} />
+                  <span className="text-xs text-gray-400">
+                    {formatDate(lead.created_at)}
+                  </span>
+                </div>
+              </div>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="ml-3 h-5 w-5 flex-shrink-0 text-gray-300"
+                aria-hidden="true"
+              >
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </Link>
+            {/* Quick actions row */}
+            <div className="flex items-center gap-1.5 px-4 pb-3">
+              {lead.status !== "contacted" && lead.status !== "closed_won" && lead.status !== "closed_lost" && (
+                <button
+                  onClick={(e) => handleQuickStatus(e, lead.id, "contacted")}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-100 active:bg-blue-200"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                    <polyline points="22 4 12 14.01 9 11.01" />
+                  </svg>
+                  Contacted
+                </button>
+              )}
+              {lead.status !== "closed_lost" && lead.status !== "closed_won" && (
+                <button
+                  onClick={(e) => handleQuickStatus(e, lead.id, "closed_lost")}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-red-50 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-100 active:bg-red-200"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18" />
+                    <line x1="6" y1="6" x2="18" y2="18" />
+                  </svg>
+                  Dead
+                </button>
+              )}
+            </div>
+          </div>
         ))}
       </div>
 

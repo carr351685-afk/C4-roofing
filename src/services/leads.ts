@@ -242,5 +242,64 @@ function formatLead(r: Record<string, any>): Lead {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Update lead status
+// ---------------------------------------------------------------------------
+
+const ALLOWED_STATUSES = [
+  "new",
+  "contacted",
+  "qualified",
+  "appointment_booked",
+  "closed_won",
+  "closed_lost",
+] as const;
+
+export const updateLeadStatus = createServerFn().handler(
+  async ({
+    data,
+  }: {
+    data: { id: number; status: string; token?: string };
+  }): Promise<Lead> => {
+    // Validate status
+    const status = data.status?.trim().toLowerCase();
+    if (!ALLOWED_STATUSES.includes(status as (typeof ALLOWED_STATUSES)[number])) {
+      throw new Error(
+        `Invalid status "${data.status}". Must be one of: ${ALLOWED_STATUSES.join(", ")}`,
+      );
+    }
+
+    const { sql } = await import("~/db");
+    const pmId = getPMIdFromToken(data.token ?? null);
+
+    // Verify the lead exists and is accessible by this PM
+    let checkRows;
+    if (pmId) {
+      checkRows = await sql`
+        SELECT id, assigned_pm_id FROM leads
+        WHERE id = ${data.id} AND (assigned_pm_id = ${pmId} OR assigned_pm_id IS NULL)
+      `;
+    } else {
+      checkRows = await sql`
+        SELECT id, assigned_pm_id FROM leads WHERE id = ${data.id}
+      `;
+    }
+
+    if (checkRows.length === 0) {
+      throw new Error("Lead not found or you don't have permission to update it");
+    }
+
+    // Update the status
+    const rows = await sql`
+      UPDATE leads SET status = ${status}, updated_at = NOW()
+      WHERE id = ${data.id}
+      RETURNING id, address, city, state, zip, homeowner_name, phone, email,
+                lead_source, status, notes, assigned_pm_id, created_at, updated_at
+    `;
+
+    return formatLead(rows[0]);
+  },
+);
+
 // Export for use by lead-scoring.ts and other modules
 export { routeLead, getCountyFromCity };
